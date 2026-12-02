@@ -7,17 +7,17 @@
     <style>
         :root {
             /* Cores baseadas na logo UNIPAC Governador Valadares */
-            --bg-primary: #fdfdfd; /* Fundo branco/cinza muito claro */
-            --bg-secondary: #f1f5f9; /* Fundo secundário claro para card/input */
-            --accent-red: #990000; /* Vermelho escuro da UNIPAC */
-            --accent-blue: #004b8d; /* Azul escuro de Governador Valadares */
-            --accent-hover-red: #770000; /* Vermelho mais escuro para hover */
-            --accent-hover-blue: #003a6d; /* Azul mais escuro para hover */
-            --text-main: #1e293b; /* Texto principal cinza escuro para legibilidade */
-            --text-muted: #64748b; /* Texto secundário mutado */
-            --border-color: #e2e8f0; /* Bordas suaves e claras */
-            --success: #10b981; /* Verde de sucesso (inalterado) */
-            --error: #ef4444; /* Vermelho de erro (inalterado) */
+            --bg-primary: #fdfdfd;
+            --bg-secondary: #f1f5f9;
+            --accent-red: #990000;
+            --accent-blue: #004b8d;
+            --accent-hover-red: #770000;
+            --accent-hover-blue: #003a6d;
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --border-color: #e2e8f0;
+            --success: #10b981;
+            --error: #ef4444;
         }
 
         * {
@@ -127,6 +127,7 @@
             height: 8px;
             background-color: #eab308;
             border-radius: 50%;
+            flex-shrink: 0;
         }
 
         .status-dot.ready {
@@ -224,6 +225,7 @@
             background-color: rgba(239, 68, 68, 0.05);
             border-radius: 8px;
             border: 1px solid rgba(239, 68, 68, 0.1);
+            margin-bottom: 1rem;
         }
 
         @keyframes fadeIn {
@@ -290,9 +292,9 @@
 
     <script>
         // Mapeamento dos arquivos CSV locais e seus respectivos nomes de exibição
+        // ATENÇÃO: Mantenha uma vírgula ao final de cada linha, exceto na última.
         const cursosFontes = [
             { nome: 'Direito', arquivo: 'direito.csv' }
-            // Adicione os demais arquivos CSV seguindo o mesmo modelo:
             // { nome: 'Biomedicina', arquivo: 'biomedicina.csv' },
             // { nome: 'Educação Física', arquivo: 'edfisica.csv' },
             // { nome: 'Enfermagem', arquivo: 'enfermagem.csv' },
@@ -303,15 +305,48 @@
         // Banco de dados em memória para busca instantânea
         const bancoDados = new Map();
 
-        // Inicialização: Carrega todos os arquivos CSV em paralelo ao abrir a página
-        window.addEventListener('DOMContentLoaded', async () => {
+        // Captura qualquer erro inesperado para nunca travar silenciosamente
+        window.addEventListener('error', (e) => {
+            atualizarStatus('error', `Erro no script: ${e.message}`);
+        });
+
+        function atualizarStatus(tipo, mensagem) {
+            const statusDot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+            if (!statusDot || !statusText) return;
+
+            statusDot.classList.remove('ready');
+            if (tipo === 'ready') {
+                statusDot.classList.add('ready');
+                statusDot.style.backgroundColor = '';
+            } else if (tipo === 'warning') {
+                statusDot.style.backgroundColor = '#eab308';
+            } else {
+                statusDot.style.backgroundColor = '#ef4444';
+            }
+            statusText.textContent = mensagem;
+        }
+
+        // Fetch com timeout de 5 segundos para evitar travamento infinito
+        async function fetchComTimeout(url, ms = 5000) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), ms);
+            try {
+                const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+                return response;
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        async function inicializarBase() {
             let arquivosCarregados = 0;
             const falhas = [];
 
             const resultados = await Promise.allSettled(
                 cursosFontes.map(async (curso) => {
-                    const response = await fetch(curso.arquivo);
-                    if (!response.ok) throw new Error(`Erro ao ler ${curso.arquivo}`);
+                    const response = await fetchComTimeout(curso.arquivo, 5000);
+                    if (!response.ok) throw new Error(`HTTP ${response.status} em ${curso.arquivo}`);
 
                     const text = await response.text();
                     processarCSV(text, curso.nome);
@@ -325,24 +360,18 @@
                 } else {
                     const curso = cursosFontes[index];
                     falhas.push(curso.nome);
-                    console.error(`Não foi possível carregar o arquivo de ${curso.nome}:`, resultado.reason);
+                    console.error(`Falha ao carregar ${curso.arquivo}:`, resultado.reason);
                 }
             });
 
-            const statusDot = document.getElementById('statusDot');
-            const statusText = document.getElementById('statusText');
-
             if (arquivosCarregados > 0 && falhas.length === 0) {
-                statusDot.classList.add('ready');
-                statusText.textContent = `Base de dados pronta - ${arquivosCarregados} arquivo(s) (${bancoDados.size} registros)`;
+                atualizarStatus('ready', `Base de dados pronta - ${arquivosCarregados} arquivo(s) (${bancoDados.size} registros)`);
             } else if (arquivosCarregados > 0) {
-                statusDot.style.backgroundColor = '#eab308';
-                statusText.textContent = `Carregado parcialmente - ${arquivosCarregados}/${cursosFontes.length} arquivo(s) (falha em: ${falhas.join(', ')})`;
+                atualizarStatus('warning', `Carregado parcialmente - ${arquivosCarregados}/${cursosFontes.length} arquivo(s) (falha em: ${falhas.join(', ')})`);
             } else {
-                statusText.textContent = 'Erro ao carregar arquivos.';
-                statusDot.style.backgroundColor = '#ef4444';
+                atualizarStatus('error', 'Erro ao carregar arquivos.');
             }
-        });
+        }
 
         // Processa o texto bruto do CSV delimitado por ponto e vírgula
         function processarCSV(texto, nomeCurso) {
@@ -351,11 +380,12 @@
             // Pula a primeira linha (cabeçalho: Período;Matrícula;Nome;Nota;Acertos;Questões;Observações)
             for (let i = 1; i < linhas.length; i++) {
                 const linha = linhas[i].trim();
-                if (!linha) continue; // Ignora linhas vazias
+                if (!linha) continue;
 
                 const colunas = linha.split(';');
                 if (colunas.length >= 5) {
                     const matricula = colunas[1].trim();
+                    if (!matricula) continue;
 
                     bancoDados.set(matricula, {
                         periodo: colunas[0].trim(),
@@ -371,14 +401,12 @@
             }
         }
 
-        // Função responsável por buscar os dados do input
         function buscarMatricula() {
             const input = document.getElementById('matriculaInput').value.trim();
             const card = document.getElementById('resultCard');
             const errorDiv = document.getElementById('errorMessage');
             const obsBox = document.getElementById('resObsBox');
 
-            // Reset visual
             card.style.display = 'none';
             errorDiv.style.display = 'none';
             obsBox.classList.remove('has-obs');
@@ -387,3 +415,54 @@
                 exibirErro('Por favor, digite um número de matrícula.');
                 return;
             }
+
+            if (bancoDados.size === 0) {
+                exibirErro('A base de dados ainda não foi carregada.');
+                return;
+            }
+
+            if (bancoDados.has(input)) {
+                const aluno = bancoDados.get(input);
+
+                document.getElementById('resNome').textContent = aluno.nome;
+                document.getElementById('resCurso').textContent = aluno.curso;
+                document.getElementById('resMatricula').textContent = aluno.matricula;
+                document.getElementById('resPeriodo').textContent = `${aluno.periodo}º`;
+                document.getElementById('resAcertos').textContent = aluno.acertos;
+                document.getElementById('resQuestoes').textContent = aluno.questoes;
+                document.getElementById('resNota').textContent = aluno.nota;
+
+                if (aluno.observacoes) {
+                    document.getElementById('resObs').textContent = aluno.observacoes;
+                    obsBox.classList.add('has-obs');
+                } else {
+                    document.getElementById('resObs').textContent = 'Nenhuma';
+                }
+
+                card.style.display = 'block';
+            } else {
+                exibirErro(`Matrícula "${input}" não encontrada em nenhum dos cursos.`);
+            }
+        }
+
+        function exibirErro(msg) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = msg;
+            errorDiv.style.display = 'block';
+        }
+
+        document.getElementById('matriculaInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                buscarMatricula();
+            }
+        });
+
+        // Garante execução mesmo se DOMContentLoaded já tiver disparado
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', inicializarBase);
+        } else {
+            inicializarBase();
+        }
+    </script>
+</body>
+</html>
