@@ -198,6 +198,7 @@
             border-left: 3px solid var(--accent-red);
             border-radius: 6px;
             display: none;
+            flex-direction: column;
         }
 
         .obs-box .info-label {
@@ -249,7 +250,7 @@
         <div id="resultCard" class="result-card">
             <div class="result-header">
                 <h2 id="resNome">-</h2>
-                <span id="resPeriodoTag" class="course-tag">-</span>
+                <span id="resCurso" class="course-tag">-</span>
             </div>
             <div class="info-grid">
                 <div class="info-item">
@@ -277,40 +278,63 @@
     </div>
 
     <script>
-        // Caminho do arquivo CSV local
-        const arquivoCSV = 'direito.csv';
+        // Mapeamento dos arquivos CSV locais e seus respectivos nomes de exibição
+        const cursosFontes = [
+            { nome: 'Direito', arquivo: 'direito.csv' }
+            // Adicione os demais arquivos CSV seguindo o mesmo modelo:
+            // { nome: 'Biomedicina', arquivo: 'biomedicina.csv' },
+            // { nome: 'Educação Física', arquivo: 'edfisica.csv' },
+            // { nome: 'Enfermagem', arquivo: 'enfermagem.csv' },
+            // { nome: 'Pedagogia', arquivo: 'pedagogia.csv' },
+            // { nome: 'Psicologia', arquivo: 'psicologia.csv' }
+        ];
 
         // Banco de dados em memória para busca instantânea
         const bancoDados = new Map();
 
-        // Inicialização: Carrega o arquivo CSV ao abrir a página
+        // Inicialização: Carrega todos os arquivos CSV em paralelo ao abrir a página
         window.addEventListener('DOMContentLoaded', async () => {
+            let arquivosCarregados = 0;
+            const falhas = [];
+
+            const resultados = await Promise.allSettled(
+                cursosFontes.map(async (curso) => {
+                    const response = await fetch(curso.arquivo);
+                    if (!response.ok) throw new Error(`Erro ao ler ${curso.arquivo}`);
+
+                    const text = await response.text();
+                    processarCSV(text, curso.nome);
+                    return curso.nome;
+                })
+            );
+
+            resultados.forEach((resultado, index) => {
+                if (resultado.status === 'fulfilled') {
+                    arquivosCarregados++;
+                } else {
+                    const curso = cursosFontes[index];
+                    falhas.push(curso.nome);
+                    console.error(`Não foi possível carregar o arquivo de ${curso.nome}:`, resultado.reason);
+                }
+            });
+
             const statusDot = document.getElementById('statusDot');
             const statusText = document.getElementById('statusText');
 
-            try {
-                const response = await fetch(arquivoCSV);
-                if (!response.ok) throw new Error(`Erro ao ler ${arquivoCSV}`);
-
-                const text = await response.text();
-                processarCSV(text);
-
-                if (bancoDados.size > 0) {
-                    statusDot.classList.add('ready');
-                    statusText.textContent = `Base de dados pronta - ${bancoDados.size} registro(s) carregado(s)`;
-                } else {
-                    statusText.textContent = 'Nenhum registro encontrado no arquivo.';
-                    statusDot.style.backgroundColor = '#ef4444';
-                }
-            } catch (error) {
-                console.error(`Não foi possível carregar o arquivo ${arquivoCSV}:`, error);
-                statusText.textContent = 'Erro ao carregar a base de dados.';
+            if (arquivosCarregados > 0 && falhas.length === 0) {
+                statusDot.classList.add('ready');
+                statusText.textContent = `Base de dados pronta - ${arquivosCarregados} arquivo(s) (${bancoDados.size} registros)`;
+            } else if (arquivosCarregados > 0) {
+                statusDot.style.backgroundColor = '#eab308';
+                statusText.textContent = `Carregado parcialmente - ${arquivosCarregados}/${cursosFontes.length} arquivo(s) (falha em: ${falhas.join(', ')})`;
+            } else {
+                statusText.textContent = 'Erro ao carregar arquivos.';
                 statusDot.style.backgroundColor = '#ef4444';
             }
         });
 
         // Processa o texto bruto do CSV delimitado por ponto e vírgula
-        function processarCSV(texto) {
+        function processarCSV(texto, nomeCurso) {
             const linhas = texto.split(/\r?\n/);
 
             // Pula a primeira linha (cabeçalho: Período;Matrícula;Nome;Nota;Acertos;Questões;Observações)
@@ -329,7 +353,8 @@
                         nota: colunas[3].trim(),
                         acertos: colunas[4].trim(),
                         questoes: colunas[5].trim(),
-                        observacoes: colunas[6] ? colunas[6].trim() : ''
+                        observacoes: colunas[6] ? colunas[6].trim() : '',
+                        curso: nomeCurso
                     });
                 }
             }
@@ -357,7 +382,7 @@
 
                 // Injeta os dados no card
                 document.getElementById('resNome').textContent = aluno.nome;
-                document.getElementById('resPeriodoTag').textContent = `${aluno.periodo}º Período`;
+                document.getElementById('resCurso').textContent = aluno.curso;
                 document.getElementById('resMatricula').textContent = aluno.matricula;
                 document.getElementById('resPeriodo').textContent = `${aluno.periodo}º`;
                 document.getElementById('resAcertos').textContent = aluno.questoes
@@ -368,12 +393,11 @@
                 if (aluno.observacoes) {
                     document.getElementById('resObs').textContent = aluno.observacoes;
                     obsBox.style.display = 'flex';
-                    obsBox.style.flexDirection = 'column';
                 }
 
                 card.style.display = 'block';
             } else {
-                exibirErro(`Matrícula "${input}" não encontrada.`);
+                exibirErro(`Matrícula "${input}" não encontrada em nenhum dos cursos.`);
             }
         }
 
