@@ -40,7 +40,7 @@
         .container {
             width: 100%;
             max-width: 650px;
-            margin-top: 2rem; /* Reduzido o margin-top para aproximar da logo */
+            margin-top: 2rem;
         }
 
         header {
@@ -97,7 +97,7 @@
         }
 
         .search-box button {
-            background-color: var(--accent-blue); /* Botão de busca azul escuro */
+            background-color: var(--accent-blue);
             color: white;
             border: none;
             padding: 0 1.5rem;
@@ -125,7 +125,7 @@
         .status-dot {
             width: 8px;
             height: 8px;
-            background-color: #eab308; /* Amarelo de carregando (inalterado) */
+            background-color: #eab308;
             border-radius: 50%;
         }
 
@@ -151,12 +151,12 @@
         .result-header h2 {
             font-size: 1.4rem;
             font-weight: 600;
-            color: var(--accent-red); /* Nome do aluno em vermelho escuro UNIPAC */
+            color: var(--accent-red);
         }
 
         .course-tag {
             display: inline-block;
-            background-color: rgba(153, 0, 0, 0.1); /* Fundo sutil do vermelho UNIPAC */
+            background-color: rgba(153, 0, 0, 0.1);
             color: var(--accent-red);
             padding: 0.25rem 0.75rem;
             border-radius: 9999px;
@@ -189,6 +189,24 @@
             font-size: 1.1rem;
             font-weight: 500;
             color: var(--text-main);
+        }
+
+        .obs-box {
+            margin-top: 1.5rem;
+            padding: 0.85rem 1rem;
+            background-color: rgba(153, 0, 0, 0.06);
+            border-left: 3px solid var(--accent-red);
+            border-radius: 6px;
+            display: none;
+        }
+
+        .obs-box .info-label {
+            color: var(--accent-red);
+            font-weight: 600;
+        }
+
+        .obs-box .info-value {
+            font-size: 0.95rem;
         }
 
         .error-message {
@@ -231,7 +249,7 @@
         <div id="resultCard" class="result-card">
             <div class="result-header">
                 <h2 id="resNome">-</h2>
-                <span id="resCurso" class="course-tag">-</span>
+                <span id="resPeriodoTag" class="course-tag">-</span>
             </div>
             <div class="info-grid">
                 <div class="info-item">
@@ -251,73 +269,67 @@
                     <span id="resNota" class="info-value">-</span>
                 </div>
             </div>
+            <div id="resObsBox" class="obs-box">
+                <span class="info-label">Observações</span>
+                <span id="resObs" class="info-value">-</span>
+            </div>
         </div>
     </div>
 
     <script>
-        // Mapeamento dos arquivos CSV locais e seus respectivos nomes de exibição
-        const cursosFontes = [
-            { nome: 'Biomedicina', arquivo: 'biomedicina.csv' },
-            { nome: 'Direito', arquivo: 'direito.csv' },
-            { nome: 'Educação Física', arquivo: 'edfisica.csv' },
-            { nome: 'Enfermagem', arquivo: 'enfermagem.csv' },
-            { nome: 'Pedagogia', arquivo: 'pedagogia.csv' },
-            { nome: 'Psicologia', arquivo: 'psicologia.csv' }
-            //{ nome: 'Farmácia', arquivo: 'farmacia.csv' }
-        ];
+        // Caminho do arquivo CSV local
+        const arquivoCSV = 'Notas.csv';
 
         // Banco de dados em memória para busca instantânea
         const bancoDados = new Map();
 
-        // Inicialização: Carrega todos os arquivos síncronos/assíncronos ao abrir a página
+        // Inicialização: Carrega o arquivo CSV ao abrir a página
         window.addEventListener('DOMContentLoaded', async () => {
-            let arquivosCarregados = 0;
-
-            for (const curso of cursosFontes) {
-                try {
-                    const response = await fetch(curso.arquivo);
-                    if (!response.ok) throw new Error(`Erro ao ler ${curso.arquivo}`);
-                    
-                    const text = await response.text();
-                    processarCSV(text, curso.nome);
-                    arquivosCarregados++;
-                } catch (error) {
-                    console.error(`Não foi possível carregar o arquivo de ${curso.nome}:`, error);
-                }
-            }
-
             const statusDot = document.getElementById('statusDot');
             const statusText = document.getElementById('statusText');
 
-            if (arquivosCarregados > 0) {
-                statusDot.classList.add('ready');
-                statusText.textContent = `Base de dados pronta - ${arquivosCarregados} curso(s) carregado(s)`;
-            } else {
-                statusText.textContent = "Erro ao carregar arquivos.";
-                statusDot.style.backgroundColor = "#ef4444";
+            try {
+                const response = await fetch(arquivoCSV);
+                if (!response.ok) throw new Error(`Erro ao ler ${arquivoCSV}`);
+
+                const text = await response.text();
+                processarCSV(text);
+
+                if (bancoDados.size > 0) {
+                    statusDot.classList.add('ready');
+                    statusText.textContent = `Base de dados pronta - ${bancoDados.size} registro(s) carregado(s)`;
+                } else {
+                    statusText.textContent = 'Nenhum registro encontrado no arquivo.';
+                    statusDot.style.backgroundColor = '#ef4444';
+                }
+            } catch (error) {
+                console.error(`Não foi possível carregar o arquivo ${arquivoCSV}:`, error);
+                statusText.textContent = 'Erro ao carregar a base de dados.';
+                statusDot.style.backgroundColor = '#ef4444';
             }
         });
 
         // Processa o texto bruto do CSV delimitado por ponto e vírgula
-        function processarCSV(texto, nomeCurso) {
+        function processarCSV(texto) {
             const linhas = texto.split(/\r?\n/);
-            
-            // Pula a primeira linha (cabeçalho: Matrícula;Nome;Período;Acertos;Nota)
+
+            // Pula a primeira linha (cabeçalho: Período;Matrícula;Nome;Nota;Acertos;Questões;Observações)
             for (let i = 1; i < linhas.length; i++) {
                 const linha = linhas[i].trim();
                 if (!linha) continue; // Ignora linhas vazias
 
                 const colunas = linha.split(';');
-                if (colunas.length >= 5) {
-                    const matricula = colunas[0].trim();
-                    
+                if (colunas.length >= 6) {
+                    const matricula = colunas[1].trim();
+
                     bancoDados.set(matricula, {
+                        periodo: colunas[0].trim(),
                         matricula: matricula,
-                        nome: colunas[1].trim(),
-                        periodo: colunas[2].trim(),
-                        acertos: colunas[3].trim(),
-                        nota: colunas[4].trim(),
-                        curso: nomeCurso
+                        nome: colunas[2].trim(),
+                        nota: colunas[3].trim(),
+                        acertos: colunas[4].trim(),
+                        questoes: colunas[5].trim(),
+                        observacoes: colunas[6] ? colunas[6].trim() : ''
                     });
                 }
             }
@@ -328,10 +340,12 @@
             const input = document.getElementById('matriculaInput').value.trim();
             const card = document.getElementById('resultCard');
             const errorDiv = document.getElementById('errorMessage');
+            const obsBox = document.getElementById('resObsBox');
 
             // Reset visual
             card.style.display = 'none';
             errorDiv.style.display = 'none';
+            obsBox.style.display = 'none';
 
             if (!input) {
                 exibirErro('Por favor, digite um número de matrícula.');
@@ -340,18 +354,26 @@
 
             if (bancoDados.has(input)) {
                 const aluno = bancoDados.get(input);
-                
-                // injeta os dados no card
+
+                // Injeta os dados no card
                 document.getElementById('resNome').textContent = aluno.nome;
-                document.getElementById('resCurso').textContent = aluno.curso;
+                document.getElementById('resPeriodoTag').textContent = `${aluno.periodo}º Período`;
                 document.getElementById('resMatricula').textContent = aluno.matricula;
-                document.getElementById('resPeriodo').textContent = aluno.periodo;
-                document.getElementById('resAcertos').textContent = aluno.acertos;
+                document.getElementById('resPeriodo').textContent = `${aluno.periodo}º`;
+                document.getElementById('resAcertos').textContent = aluno.questoes
+                    ? `${aluno.acertos} / ${aluno.questoes}`
+                    : aluno.acertos;
                 document.getElementById('resNota').textContent = aluno.nota;
+
+                if (aluno.observacoes) {
+                    document.getElementById('resObs').textContent = aluno.observacoes;
+                    obsBox.style.display = 'flex';
+                    obsBox.style.flexDirection = 'column';
+                }
 
                 card.style.display = 'block';
             } else {
-                exibirErro(`Matrícula "${input}" não encontrada em nenhum dos cursos.`);
+                exibirErro(`Matrícula "${input}" não encontrada.`);
             }
         }
 
@@ -362,7 +384,7 @@
         }
 
         // Permite pressionar "Enter" no teclado para realizar a busca
-        document.getElementById('matriculaInput').addEventListener('keypress', (e) => {
+        document.getElementById('matriculaInput').addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 buscarMatricula();
             }
